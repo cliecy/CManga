@@ -71,6 +71,10 @@ add_executable(${BINARY_NAME}
 apply_standard_settings(${BINARY_NAME})
 
 # Add dependency libraries. Add any application-specific dependencies here.
+# Resolve _Unwind_* from libgcc_s before libflutter_linux_gtk.so (which exports
+# unversioned LLVM libunwind symbols in newer Flutter SDKs and breaks C++
+# exceptions thrown across dlopen'd plugins such as ORT's WebGPU EP).
+target_link_libraries(${BINARY_NAME} PRIVATE "-Wl,--push-state,--no-as-needed,-lgcc_s,--pop-state")
 target_link_libraries(${BINARY_NAME} PRIVATE flutter)
 target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::GTK)
 
