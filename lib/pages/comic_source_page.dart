@@ -170,29 +170,35 @@ class _BodyState extends State<_Body> {
   void edit(ComicSource source) async {
     if (App.isDesktop) {
       try {
-        await Process.run("code", [source.filePath], runInShell: true);
-        await showDialog(
-          context: App.rootContext,
-          builder: (context) => AlertDialog(
-            title: const Text("Reload Configs"),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text("cancel"),
-              ),
-              TextButton(
-                onPressed: () async {
-                  await ComicSourceManager().reload();
-                  App.forceRebuild();
-                },
-                child: const Text("continue"),
-              ),
-            ],
-          ),
+        final result = await Process.run(
+          "code",
+          [source.filePath],
+          runInShell: true,
         );
-        return;
+        if (result.exitCode == 0) {
+          await showDialog(
+            context: App.rootContext,
+            builder: (context) => AlertDialog(
+              title: const Text("Reload Configs"),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text("cancel"),
+                ),
+                TextButton(
+                  onPressed: () async {
+                    await ComicSourceManager().reload();
+                    App.forceRebuild();
+                  },
+                  child: const Text("continue"),
+                ),
+              ],
+            ),
+          );
+          return;
+        }
       } catch (e) {
-        //
+        // Fall back to the built-in editor when VS Code is unavailable.
       }
     }
     context.to(
@@ -1321,15 +1327,22 @@ class _LoginPageState extends State<_LoginPage> {
   // for linux
   void loginWithWebview2() async {
     if (!await DesktopWebview.isAvailable()) {
-      context.showMessage(message: "Webview is not available".tl);
+      if (mounted) {
+        context.showMessage(message: "Webview is not available".tl);
+      }
+      return;
     }
 
     var url = widget.config.loginWebsite!;
     var title = '';
     bool success = false;
+    bool validating = false;
+    bool closed = false;
 
     void onClose() {
-      if (success) {
+      if (closed) return;
+      closed = true;
+      if (success && mounted) {
         widget.source.data['account'] = 'ok';
         widget.source.saveData();
         context.pop();
@@ -1337,35 +1350,44 @@ class _LoginPageState extends State<_LoginPage> {
     }
 
     void validate(DesktopWebview webview) async {
+      if (success || validating || closed) return;
       if (widget.config.checkLoginStatus != null &&
           widget.config.checkLoginStatus!(url, title)) {
-        var cookiesMap = await webview.getCookies(url);
-        var cookies = <io.Cookie>[];
-        cookiesMap.forEach((key, value) {
-          cookies.add(io.Cookie(key, value));
-        });
-        SingleInstanceCookieJar.instance?.saveFromResponse(
-          Uri.parse(url),
-          cookies,
-        );
-        var localStorageJson = await webview.evaluateJavascript(
-          "JSON.stringify(window.localStorage);",
-        );
-        var localStorage = <String, dynamic>{};
+        validating = true;
         try {
-          var decoded = jsonDecode(localStorageJson ?? '');
-          if (decoded is Map<String, dynamic>) {
-            localStorage = decoded;
+          var cookiesMap = await webview.getCookies(url);
+          var cookies = <io.Cookie>[];
+          cookiesMap.forEach((key, value) {
+            cookies.add(io.Cookie(key, value));
+          });
+          SingleInstanceCookieJar.instance?.saveFromResponse(
+            Uri.parse(url),
+            cookies,
+          );
+          var localStorageJson = await webview.evaluateJavascript(
+            "JSON.stringify(window.localStorage);",
+          );
+          var localStorage = <String, dynamic>{};
+          try {
+            var decoded = jsonDecode(localStorageJson ?? '');
+            if (decoded is Map<String, dynamic>) {
+              localStorage = decoded;
+            }
+          } catch (e) {
+            Log.error(
+              "ComicSourcePage",
+              "Failed to parse localStorage JSON\n$e",
+            );
           }
-        } catch (e) {
-          Log.error("ComicSourcePage", "Failed to parse localStorage JSON\n$e");
+          widget.source.data['_localStorage'] = localStorage;
+          await widget.source.saveData();
+          success = true;
+          widget.config.onLoginWithWebviewSuccess?.call();
+          webview.close();
+          onClose();
+        } finally {
+          validating = false;
         }
-        widget.source.data['_localStorage'] = localStorage;
-        await widget.source.saveData();
-        success = true;
-        widget.config.onLoginWithWebviewSuccess?.call();
-        webview.close();
-        onClose();
       }
     }
 

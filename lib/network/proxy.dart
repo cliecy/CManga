@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:cmanga/foundation/app.dart';
 import 'package:cmanga/foundation/appdata.dart';
@@ -33,7 +35,7 @@ Future<String?> _getProxy() async {
       return null;
     }
   } else {
-    res = "No Proxy";
+    return _getLinuxEnvProxy();
   }
   if (res == "No Proxy") return null;
 
@@ -57,4 +59,25 @@ Future<String?> _getProxy() async {
   }
 
   return res;
+}
+
+String? _getLinuxEnvProxy() {
+  const keys = [
+    'https_proxy',
+    'HTTPS_PROXY',
+    'http_proxy',
+    'HTTP_PROXY',
+    'all_proxy',
+    'ALL_PROXY',
+  ];
+  for (final key in keys) {
+    final raw = Platform.environment[key]?.trim();
+    if (raw == null || raw.isEmpty) continue;
+    final candidate = raw.contains('://') ? raw : 'http://$raw';
+    final uri = Uri.tryParse(candidate);
+    if (uri != null && uri.host.isNotEmpty && uri.port > 0) {
+      return '${uri.host}:${uri.port}';
+    }
+  }
+  return null;
 }

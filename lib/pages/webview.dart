@@ -264,12 +264,20 @@ class DesktopWebview {
   String? title;
 
   void onMessage(String message) {
-    var json = jsonDecode(message);
-    if (json is Map) {
-      if (json["id"] == "document_created") {
-        title = json["data"]["title"];
-        _ua = json["data"]["ua"];
-        onTitleChange?.call(title!, this);
+    final trimmed = message.trim();
+    if (trimmed.isEmpty) return;
+    dynamic json;
+    try {
+      json = jsonDecode(trimmed);
+    } catch (_) {
+      return;
+    }
+    if (json is Map && json["id"] == "document_created") {
+      final data = json["data"];
+      if (data is Map) {
+        title = data["title"]?.toString();
+        _ua = data["ua"]?.toString();
+        onTitleChange?.call(title ?? '', this);
       }
     }
   }
@@ -297,23 +305,39 @@ class DesktopWebview {
         }
         collect();
       ''';
-      if (_webview != null) {
-        onMessage(await evaluateJavascript(js) ?? '');
+      if (_webview == null) return;
+      try {
+        final result = await evaluateJavascript(js);
+        if (_webview != null && result != null) {
+          onMessage(result);
+        }
+      } catch (_) {
+        // Ignore transient JS evaluation errors while navigating or closing.
       }
     });
   }
 
-  void open() async {
-    _webview = await WebviewWindow.create(
-        configuration: CreateConfiguration(
-      useWindowPositionAndSize: true,
-      userDataFolderWindows: "${App.dataPath}\\webview",
-      title: "webview",
-      proxy: await getProxy(),
-    ));
+  Future<void> open() async {
+    try {
+      _webview = await WebviewWindow.create(
+          configuration: CreateConfiguration(
+        useWindowPositionAndSize: true,
+        userDataFolderWindows: "${App.dataPath}\\webview",
+        title: "webview",
+        proxy: await getProxy(),
+      ));
+    } catch (_) {
+      _webview = null;
+      onClose?.call();
+      return;
+    }
     _webview!.addOnWebMessageReceivedCallback(onMessage);
     _webview!.setOnNavigation((s) {
-      s = s.substring(1, s.length - 1);
+      if (s.length >= 2 &&
+          ((s.startsWith('"') && s.endsWith('"')) ||
+              (s.startsWith("'") && s.endsWith("'")))) {
+        s = s.substring(1, s.length - 1);
+      }
       return onNavigation?.call(s, this);
     });
     _webview!.launch(initialUrl, triggerOnUrlRequestEvent: false);
@@ -325,16 +349,22 @@ class DesktopWebview {
       onClose?.call();
     });
     Future.delayed(const Duration(milliseconds: 200), () {
-      onStarted?.call(this);
+      if (_webview != null) {
+        onStarted?.call(this);
+      }
     });
   }
 
-  Future<String?> evaluateJavascript(String source) {
-    return _webview!.evaluateJavaScript(source);
+  Future<String?> evaluateJavascript(String source) async {
+    final webview = _webview;
+    if (webview == null) return null;
+    return webview.evaluateJavaScript(source);
   }
 
   Future<Map<String, String>> getCookies(String url) async {
-    var allCookies = await _webview!.getAllCookies();
+    final webview = _webview;
+    if (webview == null) return {};
+    var allCookies = await webview.getAllCookies();
     var res = <String, String>{};
     for (var c in allCookies) {
       if (_cookieMatch(url, c.domain)) {
@@ -367,6 +397,8 @@ class DesktopWebview {
   }
 
   void close() {
+    timer?.cancel();
+    timer = null;
     _webview?.close();
     _webview = null;
   }

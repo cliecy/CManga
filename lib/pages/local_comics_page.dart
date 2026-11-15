@@ -749,25 +749,20 @@ Future<void> openComicFolder(LocalComic comic) async {
     } else if (App.isMacOS) {
       await Process.run('open', [folderPath]);
     } else if (App.isLinux) {
-      // Try different file managers commonly found on Linux
-      try {
-        await Process.run('xdg-open', [folderPath]);
-      } catch (e) {
-        // Fallback to other common file managers
+      Future<bool> tryRunFileManager(String command) async {
         try {
-          await Process.run('nautilus', [folderPath]);
-        } catch (e) {
-          try {
-            await Process.run('dolphin', [folderPath]);
-          } catch (e) {
-            try {
-              await Process.run('thunar', [folderPath]);
-            } catch (e) {
-              // Last resort: use the URL launcher with file:// protocol
-              await launchUrlString('file://$folderPath');
-            }
-          }
+          final result = await Process.run(command, [folderPath]);
+          return result.exitCode == 0;
+        } catch (_) {
+          return false;
         }
+      }
+
+      if (!await tryRunFileManager('xdg-open') &&
+          !await tryRunFileManager('nautilus') &&
+          !await tryRunFileManager('dolphin') &&
+          !await tryRunFileManager('thunar')) {
+        await launchUrlString('file://$folderPath');
       }
     } else {
       // For mobile platforms, use the URL launcher with file:// protocol

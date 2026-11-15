@@ -122,41 +122,57 @@ void passCloudflare(CloudflareException e, void Function() onFinished) async {
   // windows version of package `flutter_inappwebview` cannot get some cookies
   // Using DesktopWebview instead
   if (App.isLinux) {
+    var finished = false;
+    var checking = false;
+
+    void finish() {
+      if (finished) return;
+      finished = true;
+      onFinished();
+    }
+
     var webview = DesktopWebview(
       initialUrl: url,
       onTitleChange: (title, controller) async {
-        var head =
-            await controller.evaluateJavascript("document.head.innerHTML") ??
-                "";
-        var body =
-            await controller.evaluateJavascript("document.body.innerHTML") ??
-                "";
-        Log.info("Cloudflare", "Checking head: $head");
-        var isChallenging = head.contains('#challenge-success-text') ||
-            head.contains("#challenge-error-text") ||
-            head.contains("#challenge-form") ||
-            body.contains("challenge-platform") ||
-            body.contains("window._cf_chl_opt");
-        if (!isChallenging) {
-          Log.info(
-            "Cloudflare",
-            "Cloudflare is passed due to there is no challenge css",
-          );
-          var ua = controller.userAgent;
-          if (ua != null) {
-            appdata.implicitData['ua'] = ua;
-            appdata.writeImplicitData();
+        if (finished || checking) return;
+        checking = true;
+        try {
+          var head =
+              await controller.evaluateJavascript("document.head.innerHTML") ??
+                  "";
+          var body =
+              await controller.evaluateJavascript("document.body.innerHTML") ??
+                  "";
+          if (finished) return;
+          Log.info("Cloudflare", "Checking head: $head");
+          var isChallenging = head.contains('#challenge-success-text') ||
+              head.contains("#challenge-error-text") ||
+              head.contains("#challenge-form") ||
+              body.contains("challenge-platform") ||
+              body.contains("window._cf_chl_opt");
+          if (!isChallenging) {
+            Log.info(
+              "Cloudflare",
+              "Cloudflare is passed due to there is no challenge css",
+            );
+            var ua = controller.userAgent;
+            if (ua != null) {
+              appdata.implicitData['ua'] = ua;
+              appdata.writeImplicitData();
+            }
+            var cookiesMap = await controller.getCookies(url);
+            if (finished || cookiesMap['cf_clearance'] == null) {
+              return;
+            }
+            saveCookies(cookiesMap);
+            controller.close();
+            finish();
           }
-          var cookiesMap = await controller.getCookies(url);
-          if (cookiesMap['cf_clearance'] == null) {
-            return;
-          }
-          saveCookies(cookiesMap);
-          controller.close();
-          onFinished();
+        } finally {
+          checking = false;
         }
       },
-      onClose: onFinished,
+      onClose: finish,
     );
     webview.open();
   } else {

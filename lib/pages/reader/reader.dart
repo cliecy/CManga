@@ -254,9 +254,33 @@ class _ReaderState extends State<Reader>
     initReaderWindow();
   }
 
+  Future<int?> _readLinuxAvailableMemoryBytes() async {
+    try {
+      final lines = await File('/proc/meminfo').readAsLines();
+      for (final line in lines) {
+        final match = RegExp(r'^MemAvailable:\s+(\d+)\s+kB').firstMatch(line);
+        if (match != null) {
+          final kb = int.tryParse(match.group(1)!);
+          if (kb != null) return kb * 1024;
+        }
+      }
+    } catch (_) {
+      // Ignore if /proc/meminfo is inaccessible.
+    }
+    return null;
+  }
+
   void setImageCacheSize() async {
-    var availableRAM = await MemoryInfo.getFreePhysicalMemorySize();
-    if (availableRAM == null) return;
+    int? availableRAM;
+    try {
+      availableRAM = await MemoryInfo.getFreePhysicalMemorySize();
+    } catch (_) {
+      availableRAM = null;
+    }
+    if (availableRAM == null && App.isLinux) {
+      availableRAM = await _readLinuxAvailableMemoryBytes();
+    }
+    if (!mounted || availableRAM == null) return;
     int maxImageCacheSize;
     if (availableRAM < 1 << 30) {
       maxImageCacheSize = 100 << 20;

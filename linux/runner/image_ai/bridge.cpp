@@ -112,14 +112,18 @@ struct Bridge::Impl {
     std::string code;
     std::string message;
   };
-  struct Worker {
+  struct Worker : std::enable_shared_from_this<Worker> {
     std::mutex mutex;
     std::condition_variable ready;
     std::deque<Job> jobs;
     std::deque<Reply> replies;
     size_t queued_bytes = 0;
     bool alive = true;
+    bool drain_scheduled = false;
+    Impl* owner = nullptr;
     Engine engine;
+
+    void DrainOnPlatformThread();
 
     void Run() {
       for (;;) {
@@ -161,13 +165,32 @@ struct Bridge::Impl {
           reply.code = "image_ai_failed";
           reply.message = "Unknown native image processing failure.";
         }
+        bool schedule_drain = false;
         {
           std::lock_guard<std::mutex> lock(mutex);
           if (!alive) return;
           replies.push_back(std::move(reply));
+          if (!drain_scheduled) {
+            drain_scheduled = true;
+            schedule_drain = true;
+          }
         }
-        // The GLib idle source on the platform thread drains replies and
-        // responds, mirroring the Windows HWND message pump.
+        // Wake the GLib main loop only when replies are queued instead of
+        // spinning a permanent idle callback.
+        if (schedule_drain) {
+          auto* self = new std::shared_ptr<Worker>(shared_from_this());
+          g_idle_add_full(
+              G_PRIORITY_DEFAULT_IDLE,
+              +[](gpointer user_data) -> gboolean {
+                auto* holder = static_cast<std::shared_ptr<Worker>*>(user_data);
+                (*holder)->DrainOnPlatformThread();
+                return G_SOURCE_REMOVE;
+              },
+              self,
+              +[](gpointer user_data) {
+                delete static_cast<std::shared_ptr<Worker>*>(user_data);
+              });
+        }
       }
     }
   };
@@ -180,18 +203,14 @@ struct Bridge::Impl {
   std::shared_ptr<Worker> worker;
   std::map<uint64_t, Pending> pending;
   uint64_t next_id = 1;
-  guint drain_source = 0;
 
   Impl(FlBinaryMessenger* messenger) : worker(std::make_shared<Worker>()) {
+    worker->owner = this;
     g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
     channel = fl_method_channel_new(messenger, "com.cmanga.reader/colorize",
                                     FL_METHOD_CODEC(codec));
     g_object_unref(messenger);  // fl_engine_get_binary_messenger returned a new ref.
     fl_method_channel_set_method_call_handler(channel, OnCallThunk, this, nullptr);
-    drain_source = g_idle_add(+[](gpointer user_data) -> gboolean {
-      static_cast<Impl*>(user_data)->Drain();
-      return G_SOURCE_CONTINUE;
-    }, this);
     // Detached ownership is deliberate: closing the window never waits for model
     // construction or a device driver. The worker owns only native state and
     // releases itself after cancellation; Flutter results stay platform-owned.
@@ -201,14 +220,10 @@ struct Bridge::Impl {
   ~Impl() {
     fl_method_channel_set_method_call_handler(channel, nullptr, nullptr, nullptr);
     g_clear_object(&channel);
-    if (drain_source) {
-      // Same thread as the idle callback: no concurrent access during destroy.
-      g_source_remove(drain_source);
-      drain_source = 0;
-    }
     {
       std::lock_guard<std::mutex> lock(worker->mutex);
       worker->alive = false;
+      worker->owner = nullptr;
       worker->jobs.clear();
       worker->replies.clear();
       worker->queued_bytes = 0;
@@ -327,12 +342,7 @@ struct Bridge::Impl {
     return map;
   }
 
-  void Drain() {
-    std::deque<Reply> replies;
-    {
-      std::lock_guard<std::mutex> lock(worker->mutex);
-      replies.swap(worker->replies);
-    }
+  void Drain(std::deque<Reply> replies) {
     for (const auto& reply : replies) {
       auto it = pending.find(reply.id);
       if (it == pending.end()) continue;
@@ -351,6 +361,19 @@ struct Bridge::Impl {
     }
   }
 };
+
+void Bridge::Impl::Worker::DrainOnPlatformThread() {
+  std::deque<Reply> pending_replies;
+  Impl* target = nullptr;
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    drain_scheduled = false;
+    if (!alive || !owner) return;
+    pending_replies.swap(replies);
+    target = owner;
+  }
+  target->Drain(std::move(pending_replies));
+}
 
 Bridge::Bridge(FlBinaryMessenger* messenger) : impl_(std::make_unique<Impl>(messenger)) {}
 Bridge::~Bridge() = default;

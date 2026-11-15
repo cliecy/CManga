@@ -25,8 +25,11 @@ Future<void> runHeadlessMode(List<String> args) async {
   if (args.contains('--ignore-disheadless-log')) {
     Log.isMuted = true;
   }
-  if(Platform.isLinux || Platform.isMacOS){
-    Directory.current = Platform.environment['HOME']!;
+  if (Platform.isLinux || Platform.isMacOS) {
+    final home = Platform.environment['HOME'];
+    if (home != null && home.isNotEmpty) {
+      Directory.current = home;
+    }
   }
   // The first arg is '--headless', so we look at the next ones.
   var commandIndex = args.indexOf('--headless') + 1;

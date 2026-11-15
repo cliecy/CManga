@@ -91,7 +91,11 @@ class _WindowFrameState extends State<WindowFrame> {
         return;
       }
     }
-    exit(0);
+    if (App.isLinux) {
+      windowManager.close();
+    } else {
+      exit(0);
+    }
   }
 
   @override
