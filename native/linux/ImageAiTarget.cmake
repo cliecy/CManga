@@ -8,7 +8,7 @@ target_compile_features(cmanga_image_ai PUBLIC cxx_std_17)
 target_compile_options(cmanga_image_ai PRIVATE -Wall -Werror)
 target_include_directories(cmanga_image_ai PUBLIC "${CMANGA_AI_SOURCE_DIR}")
 target_include_directories(cmanga_image_ai SYSTEM PRIVATE
-  "${CMANGA_ORT_GPU}/include"
+  "${CMANGA_ORT_PKG}/build/native/include"
   "${CMANGA_OPENCV}/opencv-4.11.0/modules/core/include"
   "${CMANGA_OPENCV}/opencv-4.11.0/modules/imgproc/include"
   "${CMANGA_OPENCV}/opencv-4.11.0/modules/imgcodecs/include"
@@ -16,9 +16,17 @@ target_include_directories(cmanga_image_ai SYSTEM PRIVATE
 # The WebGPU plugin execution provider is a separate shared library loaded
 # at run time; only the GPU driver and the Vulkan loader are needed.
 target_link_libraries(cmanga_image_ai PRIVATE
-  "${CMANGA_ORT_GPU}/lib/libonnxruntime.so"
+  "${CMANGA_ORT_LIB_DIR}/libonnxruntime.so"
   opencv_core opencv_imgproc opencv_imgcodecs
   pthread dl)
+
+# Dawn opens the Vulkan loader by SONAME. Keep it loaded on systems where
+# the loader lives outside the dynamic linker's default search paths.
+find_library(CMANGA_VULKAN_LOADER NAMES vulkan)
+if(CMANGA_VULKAN_LOADER)
+  target_link_libraries(cmanga_image_ai PRIVATE
+    "-Wl,--push-state,--no-as-needed" "${CMANGA_VULKAN_LOADER}" "-Wl,--pop-state")
+endif()
 
 add_executable(cmanga_image_ai_smoke EXCLUDE_FROM_ALL
   "${CMANGA_AI_SOURCE_DIR}/smoke.cpp")

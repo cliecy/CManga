@@ -8,6 +8,16 @@ CManga 是一款独立漫画阅读器：整理本地书库、连接自选漫画�
 
 This project builds on [Venera](https://github.com/venera-app/venera) and other open-source work. CManga is not an upstream release or an automatic replacement for an existing installation. Real dependency, model and attribution links are retained; they do not identify CManga app downloads.
 
+## NixOS（x86_64）
+
+启用 flakes 后，可直接运行正式发布版 CManga：
+
+```sh
+nix run github:cliecy/CManga
+```
+
+安装到个人环境使用 `nix profile install github:cliecy/CManga`。在系统或 Home Manager flake 中，可将本仓库声明为输入并引用 `inputs.cmanga.packages.x86_64-linux.default`。当前打包版本为 3.0.1，使用官方 Linux release，并随包配置 Vulkan 加载器。
+
 ## Features
 
 - Read local and network comics, organize favorites, and download chapters.

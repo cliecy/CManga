@@ -98,6 +98,10 @@ include(flutter/generated_plugins.cmake)
 # Native image AI: ONNX Runtime core plus the WebGPU plugin (Dawn/Vulkan,
 # any GPU vendor) and the MethodChannel bridge for super-resolution/colorization.
 include("../native/linux/ImageAiTarget.cmake")
+if(CMANGA_VULKAN_LOADER)
+  get_filename_component(CMANGA_VULKAN_LIB_DIR "${CMANGA_VULKAN_LOADER}" DIRECTORY)
+  set_property(TARGET ${BINARY_NAME} APPEND PROPERTY INSTALL_RPATH "${CMANGA_VULKAN_LIB_DIR}")
+endif()
 target_sources(${BINARY_NAME} PRIVATE "runner/image_ai/bridge.cpp")
 target_include_directories(${BINARY_NAME} PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/runner/image_ai"
@@ -139,17 +143,14 @@ endforeach(bundled_library)
 # Bundle the ONNX Runtime core under its SONAME, the WebGPU plugin host and
 # the WebGPU plugin itself. Only the GPU driver and the Vulkan loader are
 # needed from the system at run time.
-install(FILES "${CMANGA_ORT_GPU}/lib/libonnxruntime.so.1.30.0"
-  RENAME "libonnxruntime.so.1.30.0"
-  DESTINATION "${INSTALL_BUNDLE_LIB_DIR}" COMPONENT Runtime)
-install(FILES "${CMANGA_ORT_GPU}/lib/libonnxruntime.so.1"
+install(FILES "${CMANGA_ORT_LIB_DIR}/libonnxruntime.so"
   RENAME "libonnxruntime.so.1"
   DESTINATION "${INSTALL_BUNDLE_LIB_DIR}" COMPONENT Runtime)
-install(FILES "${CMANGA_ORT_GPU}/lib/libonnxruntime.so"
+install(FILES "${CMANGA_ORT_LIB_DIR}/libonnxruntime.so"
   RENAME "libonnxruntime.so"
   DESTINATION "${INSTALL_BUNDLE_LIB_DIR}" COMPONENT Runtime)
-install(FILES "${CMANGA_ORT_GPU}/lib/libonnxruntime_providers_shared.so"
-  "${CMANGA_ORT_GPU}/lib/libonnxruntime_providers_webgpu.so"
+install(FILES "${CMANGA_ORT_LIB_DIR}/libonnxruntime_providers_shared.so"
+  "${CMANGA_EP_PKG}/runtimes/linux-x64/native/libonnxruntime_providers_webgpu.so"
   DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
   COMPONENT Runtime)
 

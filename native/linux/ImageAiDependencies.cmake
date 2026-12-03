@@ -1,7 +1,7 @@
 include_guard(GLOBAL)
 
-# ONNX Runtime 1.30.0 core (CPU) plus the official WebGPU plugin execution
-# provider (v0.3.0). The plugin targets Dawn's Vulkan backend, so any Vulkan
+# ONNX Runtime 1.32.0 core (CPU) plus the official WebGPU plugin execution
+# provider (v0.6.0). The plugin targets Dawn's Vulkan backend, so any Vulkan
 # driver (NVIDIA or AMD) accelerates inference; the system only needs the GPU
 # driver and the Vulkan loader, never a vendor SDK.
 # OpenCV is built from the same pinned source as the Windows build.
@@ -60,24 +60,19 @@ else()
   message(FATAL_ERROR "Linux image AI supports only x86_64 targets")
 endif()
 
-cmanga_ai_package(ort-core-1.30.0
-  "https://github.com/microsoft/onnxruntime/releases/download/v1.30.0/onnxruntime-linux-x64-1.30.0.tgz"
-  a5ed5a3cac51fbb2e90da632ae43d19212faaa20e76484e62bcb7c23ddb3b3fd CMANGA_ORT_PKG)
-set(CMANGA_ORT_GPU "${CMANGA_ORT_PKG}/onnxruntime-linux-x64-1.30.0")
-if(NOT EXISTS "${CMANGA_ORT_GPU}/include/onnxruntime_c_api.h" OR
-   NOT EXISTS "${CMANGA_ORT_GPU}/lib/libonnxruntime.so")
+cmanga_ai_package(ort-core-1.32.0
+  "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.32.0/microsoft.ml.onnxruntime.1.32.0.nupkg"
+  a9150bc2992cbbb6722070da9910e1ffa989a8bfc67bdd5bb8e745ca755641db CMANGA_ORT_PKG)
+set(CMANGA_ORT_LIB_DIR "${CMANGA_ORT_PKG}/runtimes/linux-x64/native")
+if(NOT EXISTS "${CMANGA_ORT_PKG}/build/native/include/onnxruntime_c_api.h" OR
+   NOT EXISTS "${CMANGA_ORT_LIB_DIR}/libonnxruntime.so")
   message(FATAL_ERROR "Pinned ONNX Runtime package does not contain the core runtime")
 endif()
-cmanga_ai_package(ort-ep-webgpu-0.3.0
-  "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.ep.webgpu/0.3.0/microsoft.ml.onnxruntime.ep.webgpu.0.3.0.nupkg"
-  8c96476bf982b405bc9192fcf886e7b5b7e7398090df483edf07090bf58583c3 CMANGA_EP_PKG)
+cmanga_ai_package(ort-ep-webgpu-0.6.0
+  "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.ep.webgpu/0.6.0/microsoft.ml.onnxruntime.ep.webgpu.0.6.0.nupkg"
+  ec1123d85edff3dd4aa6ed40adcf55df6d69c60319f4430732d930e3db5f83e7 CMANGA_EP_PKG)
 if(NOT EXISTS "${CMANGA_EP_PKG}/runtimes/linux-x64/native/libonnxruntime_providers_webgpu.so")
   message(FATAL_ERROR "Pinned WebGPU plugin package does not contain the linux-x64 runtime")
-endif()
-# The engine resolves the plugin next to the ONNX Runtime core library.
-if(NOT EXISTS "${CMANGA_ORT_GPU}/lib/libonnxruntime_providers_webgpu.so")
-  file(COPY "${CMANGA_EP_PKG}/runtimes/linux-x64/native/libonnxruntime_providers_webgpu.so"
-    DESTINATION "${CMANGA_ORT_GPU}/lib/")
 endif()
 cmanga_ai_package(opencv-4.11.0
   "https://codeload.github.com/opencv/opencv/zip/refs/tags/4.11.0"
@@ -117,10 +112,10 @@ cmanga_add_opencv()
 function(cmanga_ai_stage_runtime TARGET)
   add_custom_command(TARGET ${TARGET} POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-      "${CMANGA_ORT_GPU}/lib/libonnxruntime.so.1.30.0" "$<TARGET_FILE_DIR:${TARGET}>/libonnxruntime.so.1"
+      "${CMANGA_ORT_LIB_DIR}/libonnxruntime.so" "$<TARGET_FILE_DIR:${TARGET}>/libonnxruntime.so.1"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-      "${CMANGA_ORT_GPU}/lib/libonnxruntime_providers_shared.so"
-      "${CMANGA_ORT_GPU}/lib/libonnxruntime_providers_webgpu.so"
+      "${CMANGA_ORT_LIB_DIR}/libonnxruntime_providers_shared.so"
+      "${CMANGA_EP_PKG}/runtimes/linux-x64/native/libonnxruntime_providers_webgpu.so"
       "$<TARGET_FILE_DIR:${TARGET}>"
     COMMAND_EXPAND_LISTS VERBATIM)
 endfunction()
